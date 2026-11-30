@@ -314,6 +314,25 @@ int main(const int argc, char ** const argv)
     timer_freq = 0;
 
     bcm2712_init_raminfo();
+
+    /*
+     * Publish the device tree as "fdt" in the asinfo section and keep its
+     * memory out of the allocator. The GPIO utilities read it to tell the
+     * BCM2712 steppings apart; without it they assume the C1 register layout,
+     * and on a D0 board that raises an SError which takes the system down.
+     */
+    fdt_asinfo();
+    if (fdt != NULL) {
+        const uint32_t rev = get_board_revision();
+        const uint32_t type = (rev >> 4) & 0xffU;
+        const int rev_d0 = (type > 0x17U) || ((type == 0x17U) && ((rev & 0xfU) >= 1U));
+        const int fdt_d0 = fdt_node_offset_by_compatible(fdt, -1, "brcm,bcm2712d0-pinctrl") >= 0;
+        if (rev_d0 && !fdt_d0) {
+            kprintf("WARNING: board revision %x has the BCM2712 D0 stepping but the device tree does not say so.\n"
+                    "         Copy overlays/bcm2712d0.dtbo to the boot partition: gpio-bcm and gpio-aon-bcm\n"
+                    "         go by the device tree and will crash the system with the wrong layout.\n", rev);
+        }
+    }
     serror_check("init_raminfo (mailbox)");
 
     /*
