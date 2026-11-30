@@ -1,0 +1,30 @@
+%C - Wi-Fi driver for the Raspberry Pi 5's CYW43455 (Broadcom FullMAC, SDIO)
+
+Syntax:
+  io-pkt-v6-hc -d bwfm [option[,option ...]] ...
+  mount -T io-pkt -o option[,option ...] devnp-bwfm.so
+
+Options:
+  verbose[=N]   more output; from 2 on also the SDIO host's
+  fwdir=dir     where the firmware files are (default /etc/firmware)
+  conf=file     network to join: a text file with the lines
+                    ssid=<network name>
+                    psk=<WPA2 passphrase>
+                The chip's firmware does the WPA2-PSK handshake itself.
+
+The interface is bwfm0. With conf= it joins that network when it is brought
+up (ifconfig bwfm0 up); then start a DHCP client on it. The SDP's
+wpa_supplicant cannot be used: it has no driver for a net80211 interface.
+
+Before the driver is loaded:
+  - the chip's SDIO pins must be on their SD2 function, and the chip must
+    come fresh out of reset (WL_ON, BCM2712 GPIO 28, low and then high):
+        gpio-bcm set 30 a1 pn ; gpio-bcm set 31-35 a1 pu
+        gpio-bcm set 28 op pn dl ; sleep 1 ; gpio-bcm set 28 op pn dh ; sleep 1
+    (D0 boards; on C1 boards look the SD2_* function up with gpio-bcm funcs)
+  - the firmware must be in /etc/firmware:
+        brcmfmac43455-sdio.bin  brcmfmac43455-sdio.txt  brcmfmac43455-sdio.clm_blob
+    (from the Raspberry Pi firmware-nonfree repository; not part of the BSP)
+
+The driver is a port of NetBSD's bwfm(4). It polls the chip every few
+milliseconds instead of using the SDIO interrupt.

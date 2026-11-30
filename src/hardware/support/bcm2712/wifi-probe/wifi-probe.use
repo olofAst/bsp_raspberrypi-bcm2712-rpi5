@@ -1,0 +1,15 @@
+%C - power the Raspberry Pi 5's Wi-Fi chip and identify it over SDIO
+
+%C [-v] [-k] [-1] [-s]
+
+Sets up the BCM2712 SDIO controller at 0x1001100000, enumerates the
+CYW43455 behind it and prints its SDIO and chip identification.
+The pins must be set first:
+    gpio-bcm set 30 a1 pn ; gpio-bcm set 31-35 a1 pu ; gpio-bcm set 28 op pn dh
+(function "SD2_*" of GPIO 30-35; see gpio-bcm funcs 30-35)
+
+Options:
+ -v   print every SDIO command
+ -k   keep the controller's clock running on exit
+ -1   stay on a 1-bit bus (data reads were unreliable there; default is 4-bit)
+ -s   stay at 400 kHz instead of 25 MHz

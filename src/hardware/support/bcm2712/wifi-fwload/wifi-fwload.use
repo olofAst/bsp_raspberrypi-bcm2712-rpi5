@@ -1,0 +1,24 @@
+%C - load firmware into the Raspberry Pi 5's Wi-Fi chip (test tool)
+
+%C [-v] [-s] [-V] [-d dir] [-f hz] [-t count]
+
+Enumerates the CYW43455 on the BCM2712 SDIO controller, loads the firmware
+and its NVRAM settings from dir, starts the chip's processor, then asks the
+firmware for its version and MAC address and loads the regulatory blob.
+
+Files in dir (default /etc/firmware, from the Raspberry Pi firmware-nonfree
+repository; not part of this BSP):
+    brcmfmac43455-sdio.bin   brcmfmac43455-sdio.txt   brcmfmac43455-sdio.clm_blob
+
+The pins must be set first (see wifi-probe), and the chip must come fresh
+out of reset: a transfer that failed earlier leaves data queued in the chip,
+and every later read then returns the answer to the read before it.
+    gpio-bcm set 28 op dl ; sleep 1 ; gpio-bcm set 28 op dh ; sleep 1
+
+Options:
+ -s      also bring the radio up and scan for networks once
+ -v      more output (repeat for every SDIO command)
+ -d dir  where the firmware files are
+ -f hz   SDIO clock, default 25000000
+ -V      1.8 V signalling in the host controller
+ -t n    only read the chip ID register n times and count wrong answers
