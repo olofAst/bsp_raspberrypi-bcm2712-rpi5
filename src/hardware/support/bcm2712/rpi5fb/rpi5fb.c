@@ -181,6 +181,12 @@ int rpi5fb_open(struct rpi5fb *out, unsigned req_w, unsigned req_h, unsigned req
     mbox[0] = i * sizeof(uint32_t);
 
     if (mbox_call(mbox, buf_phys, MBOX_CH_PROP) != 0) {
+        /*
+         * The firmware only has a framebuffer when it found a display on an
+         * HDMI port while booting ("hotplug 1" in its boot messages).
+         */
+        fprintf(stderr, "The firmware has no framebuffer. A display must be connected and\n"
+                        "switched on when the board is powered up; plugging it in later is not noticed.\n");
         goto fail;
     }
     width = mbox[getphys + 3];

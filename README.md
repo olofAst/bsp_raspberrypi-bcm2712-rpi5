@@ -91,19 +91,45 @@ Two things are not in this repository and are optional at build time:
   BTstack is free for non-commercial use only; anything else needs a
   licence from BlueKitchen. Without it the image stops at `/dev/hcibt`.
 
-The download runs at 3000000 baud. `io-hci`'s default of 921600 cannot be
-used: the UART divides 96 MHz by 16 and by an integer, would send at
-1000000, and the controller stops answering.
+`io-hci` is started with `-S 3000000,3000000`: its default of 921600 cannot
+be used, because the UART divides 96 MHz by 16 and by an integer and would
+send at 1000000. On the real radio the switch to 3000000 baud currently
+fails (`io-hci` logs two timeouts) and the link stays at 115200, including
+the firmware download. It works, only slower; the cause is not yet known.
 
 The radio has no address of its own (it reports 43:45:C0:00:1F:AC). Set
 one with `BT_ADDR=aa:bb:cc:dd:ee:ff` in the environment of `bt_start.sh`, or
 `btstack-spp -a`. Pairings are kept in `/tmp`, so until the next boot,
 unless `btstack-spp -k` names a file on a disk.
 
-Status: `bt_start.sh` up to `/dev/hcibt` was run with the SDP 7.1 binaries
-in QEMU, against an emulated controller. `hci-board_rpi5.so` and
-`btstack-spp` have not been compiled for QNX yet; `btstack-spp` was
-compiled and started on Linux only. Nothing here has run on a real board.
+**Security:** as started by `bt_start.sh`, `btstack-spp` accepts every
+pairing request and gives a root `ksh` without a login. Anyone in radio
+range can use it. Give it a PIN (`btstack-spp -p`), run `login` instead of
+`ksh`, or do not start it at boot before using the image outside a lab.
+
+#### Connecting from a Linux PC
+
+The scripts in `tools/` need Python 3 and a Bluetooth adapter, not root.
+They take `-a address` (first argument) when the board is not on the
+default address.
+
+| Script | Use |
+| --- | --- |
+| `tools/btconsole.py` | interactive shell on the board; leave with Ctrl-] |
+| `tools/btsh.py 'cmd' ...` | run commands and print their output |
+| `tools/btput.py local remote` | copy a file to the board (gzip + base64 through the shell, checksum verified, about 10 KB/s) |
+
+The standard tools work too: `sudo rfcomm connect /dev/rfcomm0 <address> 1`,
+then open `/dev/rfcomm0` with any terminal program. One connection at a
+time; after a disconnect, wait a few seconds before connecting again.
+
+Status: runs on a real Raspberry Pi 5 (rev 1.0) as well as in QEMU against
+an emulated controller. On the board: firmware download, `/dev/hcibt`,
+`btstack-spp` up, name and Serial Port service readable from a PC, and a
+shell over RFCOMM channel 1 used to run commands and to copy a 320 KB
+program. Not yet looked into: the 3000000 baud switch, why the board does
+not appear in a general scan (it answers when addressed), and why every
+connection pairs anew.
 
 ## Usage (SDP 8.0 documentation)
 
