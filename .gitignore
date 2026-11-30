@@ -14,3 +14,4 @@
 /src/hardware/support/**/aarch64/le/*
 !/src/hardware/support/**/aarch64/le/Makefile
 /src/hardware/startup/lib/**/asmoff.def
+/src/hardware/**/aarch64/*le*/*.so

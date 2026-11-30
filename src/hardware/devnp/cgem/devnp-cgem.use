@@ -1,0 +1,17 @@
+%C Driver for the Raspberry Pi 5 on-board Ethernet (Cadence GEM in RP1)
+
+Syntax:
+  io-pkt-v6-hc -d cgem [option[,option ...]]
+
+Options:
+  bmstr=addr    PCI address at which RP1 sees host RAM (DMA offset). Use the
+                value printed by "msix-rp1 -B"; default 0.
+  verbose       Log more to slog (repeat as verbose=N).
+  mac=XXXXXXXXXXXX  Override the MAC address (default: from the board).
+
+The RP1 must have been set up first (msix-rp1 with interrupt 6 enabled) and
+the PHY taken out of reset (gpio-rp1 set 32 op pd dh).
+
+Examples:
+  io-pkt-v6-hc -d cgem bmstr=0x0
+  ifconfig cgem0 192.0.2.1

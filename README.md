@@ -18,8 +18,9 @@ This branch ports the SDP 8.0 BSP to **QNX SDP 7.1**. It boots to a shell in an 
 | USB host | Stock SDP 7.1 `devu-hcd-xhci.so` on the two RP1 xHCI controllers |
 | GPIO, mailbox, watchdog, fan utilities | Build unchanged |
 | Framebuffer demo (`fbdemo-rpi5`) | New: draws into the firmware framebuffer obtained through the mailbox (no graphics driver). Verified in the emulator only |
-| Network | `io-pkt` with USB Ethernet adapters (`asix`, `smsc9500`, `usbnet`) |
-| On-board Ethernet, Wi-Fi, I2C, SPI, PCIe expansion port | **Not ported** (no SDP 7.1 drivers / frameworks); the I2C and SPI sources are kept but excluded from the build with `Makefile.dnm` |
+| Network | `io-pkt` with the on-board Ethernet and USB Ethernet adapters (`asix`, `smsc9500`, `usbnet`) |
+| On-board Ethernet (`devnp-cgem.so`, interface `cgem0`) | New io-pkt driver for the Cadence GEM MAC in the RP1. Works in the emulator (DHCP, ping, TCP); not yet run on real hardware. 1000 Mbit/s links only |
+| Wi-Fi, I2C, SPI, PCIe expansion port | **Not ported** (no SDP 7.1 drivers / frameworks); the I2C and SPI sources are kept but excluded from the build with `Makefile.dnm` |
 
 ### Build
 

@@ -7,8 +7,9 @@
 ##     The RP1 I/O controller is used as left configured by the Pi 5 firmware
 ##     ("pciex4_reset=0" in config.txt is REQUIRED) and msix-rp1 programs its interrupts.
 ##   - USB uses the stock SDP 7.1 xHCI driver (devu-hcd-xhci.so) on the two RP1 controllers.
-##   - networking is io-pkt with USB Ethernet adapters (no driver for the RP1 on-board GEM).
-##   - I2C, SPI, Wi-Fi and on-board Ethernet are not ported.
+##   - networking is io-pkt with a new driver for the RP1 on-board Ethernet (devnp-cgem.so)
+##     and USB Ethernet adapters.
+##   - I2C, SPI and Wi-Fi are not ported.
 ##
 ################################################################################################
 
@@ -211,15 +212,25 @@ usbkbd-tty /dev/ser10
 
 net_start.sh = {
 #!/bin/sh
-# There is no SDP 7.1 driver for the RP1 on-board Ethernet MAC. USB Ethernet adapters
-# (ASIX AX88xxx, SMSC LAN95xx, CDC-ECM) work through the USB host controllers.
+# On-board Ethernet: Cadence GEM in RP1 (devnp-cgem.so, interface cgem0).
+# USB Ethernet adapters (ASIX AX88xxx, SMSC LAN95xx, CDC-ECM) are also supported.
+DRIVERS=""
+if [ -e /dev/shmem/rp1_ok ]; then
+    # ETH_RST_N (RP1 GPIO32) high: take the PHY out of reset and let it settle
+    gpio-rp1 set 32 op pd dh
+    sleep 1
+    BMSTR=$(msix-rp1 -B)
+    DRIVERS="-d cgem bmstr=$BMSTR"
+fi
 if [ -e /dev/usb/io-usb-otg ]; then
-    echo "Starting network stack ..."
-    io-pkt-v6-hc -d asix -d smsc9500 -d usbnet
-    if_up -p -r 3 en0 && dhclient -m -lf /dev/shmem/dhclient.leases -pf /dev/shmem/dhclient.pid -nw en0
-else
-    echo "No USB: starting network stack without drivers"
-    io-pkt-v6-hc
+    DRIVERS="$DRIVERS -d asix -d smsc9500 -d usbnet"
+fi
+echo "Starting network stack ..."
+io-pkt-v6-hc $DRIVERS
+if [ -e /dev/shmem/rp1_ok ]; then
+    if_up -p -r 5 cgem0
+    ifconfig cgem0 up
+    dhclient -m -lf /dev/shmem/dhclient.leases -pf /dev/shmem/dhclient.pid -nw cgem0
 fi
 
 devc-pty
@@ -363,6 +374,7 @@ openssl     tags=*
 /usr/bin/netstat=netstat
 /usr/bin/ping=ping
 
+/lib/dll/devnp-cgem.so=devnp-cgem.so
 /lib/dll/devnp-asix.so=devnp-asix.so
 /lib/dll/devnp-smsc9500.so=devnp-smsc9500.so
 /lib/dll/devnp-usbnet.so=devnp-usbnet.so
