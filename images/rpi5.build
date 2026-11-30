@@ -88,14 +88,14 @@
     ksh /proc/boot/net_start.sh
 
     #######################################################################
-    ## Bluetooth (CYW43455 on the BCM2712's UARTA)
-    #######################################################################
-    ksh /proc/boot/bt_start.sh
-
-    #######################################################################
     ## Fan
     #######################################################################
     ksh /proc/boot/fan_start.sh
+
+    #######################################################################
+    ## Bluetooth (CYW43455 on the BCM2712's UARTA)
+    #######################################################################
+    ksh /proc/boot/bt_start.sh &
 
     #######################################################################
     ## Customize startup components
@@ -270,14 +270,17 @@ for PINDEF in 24:UART_RTS_0:pn 25:UART_CTS_0:pu 26:UART_TXD_0:pn 27:UART_RXD_0:p
         N=$((N + 1))
     done
     if [ -n "$ALT" ]; then
+        echo "Bluetooth: GPIO $PIN $WANT = $ALT $PULL"
         gpio-bcm set $PIN $ALT $PULL > /dev/null
     else
         echo "Bluetooth: GPIO $PIN has no function $WANT"
     fi
 done
 # BT_ON low: the radio stays in reset until io-hci's board DLL raises it
+echo "Bluetooth: BT_ON (GPIO 29) low"
 gpio-bcm set 29 op pn dl > /dev/null
 
+echo "Bluetooth: starting devc-ser8250 (/dev/ser3)"
 devc-ser8250 -u3 -b115200 -c96000000/16 0x107d50c000^2,308
 waitfor /dev/ser3 4
 
@@ -285,6 +288,7 @@ waitfor /dev/ser3 4
 # for the download does not (the UART would send at 1000000) and loses the chip.
 BOARD=
 if [ -e /lib/dll/hci-board_rpi5.so ]; then BOARD="-b board_rpi5"; fi
+echo "Bluetooth: starting io-hci"
 io-hci -d ser_generic dev=/dev/ser3 $BOARD -S 3000000,3000000 -n $BT_FW
 waitfor /dev/hcibt 20
 if [ ! -e /dev/hcibt ]; then
