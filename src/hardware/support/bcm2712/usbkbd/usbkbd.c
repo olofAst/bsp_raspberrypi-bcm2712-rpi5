@@ -40,9 +40,41 @@ static struct hidd_device_instance  *kbd_device;
 static uint16_t                      prev_keys[MAX_KEYS];
 static uint16_t                      prev_num;
 
-/* HID keyboard usage 0x04.. -> character, US layout: unshifted / shifted */
-static const char unshifted[] = "abcdefghijklmnopqrstuvwxyz1234567890\r\033\177\t -=[]\\#;'`,./";
-static const char shifted[]   = "ABCDEFGHIJKLMNOPQRSTUVWXYZ!@#$%^&*()\r\033\177\t _+{}|~:\"~<>?";
+/*
+ * Keyboard layouts: HID usage 0x04..0x38 -> character, for no modifier, Shift
+ * and AltGr. Only ASCII can be produced; '\0' means "no character" (national
+ * letters and dead keys that have no ASCII equivalent).
+ */
+struct layout {
+    const char *name;
+    const char *plain;
+    const char *shift;
+    const char *altgr;
+    /* the ISO key next to left Shift, usage 0x64 */
+    char iso_plain, iso_shift, iso_altgr;
+};
+
+#define LETTERS_L "abcdefghijklmnopqrstuvwxyz"
+#define LETTERS_U "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+#define NO26      "\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0"
+
+/* after the letters: 1234567890 Enter Esc Backspace Tab Space, then 0x2d..0x38 */
+static const struct layout layouts[] = {
+    {   "us",
+        LETTERS_L "1234567890\r\033\177\t -=[]\\#;'`,./",
+        LETTERS_U "!@#$%^&*()\r\033\177\t _+{}|~:\"~<>?",
+        NULL,
+        '\\', '|', 0 },
+    {   /* Swedish (also Finnish): + ' < keys, AltGr for @ $ { [ ] } \ ~ | */
+        "se",
+        LETTERS_L "1234567890\r\033\177\t +\0\0\0''\0\0\0,.-",
+        LETTERS_U "!\"#\0%&/()=\r\033\177\t ?`\0^**\0\0\0;:_",
+        NO26      "\0@\0$\0\0{[]}\0\0\0\0\0\\\0\0~\0\0\0\0\0\0\0\0",
+        '<', '>', '|' },
+};
+#define LAYOUT_KEYS (26 + 10 + 5 + 12)
+
+static const struct layout *layout = &layouts[0];
 
 static void inject(const char *s, int n)
 {
@@ -57,12 +89,13 @@ static void inject(const char *s, int n)
     }
 }
 
-static void key_pressed(uint16_t usage, int shift, int ctrl)
+static void key_pressed(uint16_t usage, int shift, int ctrl, int altgr)
 {
-    char c;
+    char c = '\0';
 
     if (verbose) {
-        fprintf(stderr, "usbkbd-tty: key 0x%02x%s%s\n", usage, shift ? " shift" : "", ctrl ? " ctrl" : "");
+        fprintf(stderr, "usbkbd-tty: key 0x%02x%s%s%s\n", usage, shift ? " shift" : "",
+                ctrl ? " ctrl" : "", altgr ? " altgr" : "");
     }
     switch (usage) {
         case 0x4f: inject("\033[C", 3); return;     /* right */
@@ -73,10 +106,16 @@ static void key_pressed(uint16_t usage, int shift, int ctrl)
         case 0x58: inject("\r", 1); return;         /* keypad enter */
         default: break;
     }
-    if ((usage < 0x04) || (usage >= 0x04 + (sizeof(unshifted) - 1))) {
+    if (usage == 0x64) {
+        c = altgr ? layout->iso_altgr : (shift ? layout->iso_shift : layout->iso_plain);
+    } else if ((usage >= 0x04) && (usage < 0x04 + LAYOUT_KEYS)) {
+        const char * const map = (altgr && (layout->altgr != NULL)) ? layout->altgr
+                                 : (shift ? layout->shift : layout->plain);
+        c = map[usage - 0x04];
+    }
+    if (c == '\0') {
         return;
     }
-    c = shift ? shifted[usage - 0x04] : unshifted[usage - 0x04];
     if (ctrl) {
         c &= 0x1f;
     }
@@ -89,7 +128,7 @@ static void on_report(struct hidd_connection *conn, struct hidd_report *handle, 
     uint16_t keys[MAX_KEYS];
     uint16_t num = MAX_KEYS;
     uint16_t i, j;
-    int shift = 0, ctrl = 0;
+    int shift = 0, ctrl = 0, altgr = 0;
 
     if (kbd_report_inst == NULL) {
         return;
@@ -101,6 +140,7 @@ static void on_report(struct hidd_connection *conn, struct hidd_report *handle, 
     for (i = 0; i < num; i++) {
         if ((keys[i] == 0xe1) || (keys[i] == 0xe5)) shift = 1;
         if ((keys[i] == 0xe0) || (keys[i] == 0xe4)) ctrl = 1;
+        if (keys[i] == 0xe6) altgr = 1;      /* right Alt */
     }
     /* anything down now that was not down in the previous report is a new press */
     for (i = 0; i < num; i++) {
@@ -115,7 +155,8 @@ static void on_report(struct hidd_connection *conn, struct hidd_report *handle, 
             }
         }
         if (!was_down) {
-            key_pressed(keys[i], shift, ctrl);
+            /* AltGr is often reported together with left Ctrl: it is not a Ctrl combination */
+            key_pressed(keys[i], shift, altgr ? 0 : ctrl, altgr);
         }
     }
     memcpy(prev_keys, keys, sizeof(keys));
@@ -179,9 +220,21 @@ int main(int argc, char *argv[])
     const char                 *tty = "/dev/ser10";
     int                         opt;
 
-    while ((opt = getopt(argc, argv, "v")) != -1) {
+    while ((opt = getopt(argc, argv, "l:v")) != -1) {
         if (opt == 'v') {
             verbose++;
+        } else if (opt == 'l') {
+            unsigned i;
+            layout = NULL;
+            for (i = 0; i < sizeof(layouts) / sizeof(layouts[0]); i++) {
+                if (strcmp(optarg, layouts[i].name) == 0) {
+                    layout = &layouts[i];
+                }
+            }
+            if (layout == NULL) {
+                fprintf(stderr, "usbkbd-tty: unknown layout '%s' (us, se)\n", optarg);
+                return EXIT_FAILURE;
+            }
         } else {
             return EXIT_FAILURE;
         }

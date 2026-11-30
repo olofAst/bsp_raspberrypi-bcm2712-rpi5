@@ -88,6 +88,11 @@
     ksh /proc/boot/net_start.sh
 
     #######################################################################
+    ## Bluetooth (CYW43455 on the BCM2712's UARTA)
+    #######################################################################
+    ksh /proc/boot/bt_start.sh
+
+    #######################################################################
     ## Fan
     #######################################################################
     ksh /proc/boot/fan_start.sh
@@ -207,7 +212,8 @@ io-hid -d usb
 # No text console exists for this board on QNX 7.1: let a USB keyboard type
 # into the serial console instead (output still appears on the serial port).
 waitfor /dev/io-hid/io-hid 4
-usbkbd-tty /dev/ser10
+# -l se: Swedish layout (AltGr gives | @ $ and the brackets); use -l us for a US keyboard
+usbkbd-tty -l se /dev/ser10
 }
 
 net_start.sh = {
@@ -235,6 +241,65 @@ fi
 
 devc-pty
 qconn
+}
+
+bt_start.sh = {
+#!/bin/sh
+# Bluetooth: the CYW43455's HCI UART is UARTA of the BCM2712 (not an RP1 UART),
+# a 16550 with 32-bit registers and a 96 MHz clock; BT_ON is BCM2712 GPIO 29.
+#   devc-ser8250 -> /dev/ser3, io-hci -> /dev/hcibt, btstack-spp -> shell over SPP
+# (No braces in this script: they would end this inline file.)
+if [ -z "$BT_FW" ]; then BT_FW=/etc/firmware/BCM4345C0.hcd; fi
+if [ ! -e $BT_FW ]; then
+    echo "Bluetooth: not started, no firmware file $BT_FW (see README.md)"
+    exit 0
+fi
+echo "Starting Bluetooth (/dev/hcibt) ..."
+
+# The UART's pins. The number of a pin's UART function differs between SoC
+# steppings, so it is looked up by name in what gpio-bcm lists:
+#   GPIO Name ALT1 ALT2 ...
+for PINDEF in 24:UART_RTS_0:pn 25:UART_CTS_0:pu 26:UART_TXD_0:pn 27:UART_RXD_0:pu; do
+    PIN=$(echo $PINDEF | cut -d: -f1)
+    WANT=$(echo $PINDEF | cut -d: -f2)
+    PULL=$(echo $PINDEF | cut -d: -f3)
+    N=-1
+    ALT=
+    for F in $(gpio-bcm funcs $PIN | grep "^$PIN "); do
+        if [ "$F" = "$WANT" ]; then ALT=a$N; fi
+        N=$((N + 1))
+    done
+    if [ -n "$ALT" ]; then
+        gpio-bcm set $PIN $ALT $PULL > /dev/null
+    else
+        echo "Bluetooth: GPIO $PIN has no function $WANT"
+    fi
+done
+# BT_ON low: the radio stays in reset until io-hci's board DLL raises it
+gpio-bcm set 29 op pn dl > /dev/null
+
+devc-ser8250 -u3 -b115200 -c96000000/16 0x107d50c000^2,308
+waitfor /dev/ser3 4
+
+# 3000000 baud divides the UART's clock exactly; io-hci's default of 921600
+# for the download does not (the UART would send at 1000000) and loses the chip.
+BOARD=
+if [ -e /lib/dll/hci-board_rpi5.so ]; then BOARD="-b board_rpi5"; fi
+io-hci -d ser_generic dev=/dev/ser3 $BOARD -S 3000000,3000000 -n $BT_FW
+waitfor /dev/hcibt 20
+if [ ! -e /dev/hcibt ]; then
+    echo "Bluetooth: io-hci did not start, see slog2info"
+    exit 1
+fi
+
+# The host stack, when it was built (it needs the BTstack sources).
+# BT_ADDR=aa:bb:cc:dd:ee:ff gives the radio its address.
+if [ -x /usr/sbin/btstack-spp ]; then
+    echo "Starting shell over Bluetooth (btstack-spp) ..."
+    ADDR=
+    if [ -n "$BT_ADDR" ]; then ADDR="-a $BT_ADDR"; fi
+    btstack-spp $ADDR -c "/bin/ksh -l" &
+fi
 }
 
 fan_start.sh = {
@@ -307,6 +372,7 @@ ldqnx-64.so.2=ldqnx-64.so.2
 /lib/libsocket.so=libsocket.so
 
 /usr/lib/libz.so=libz.so
+/usr/lib/libfdt.so=libfdt.so
 /usr/lib/libncursesw.so=libncursesw.so
 /usr/lib/libpanelw.so=libpanelw.so
 /usr/lib/libbacktrace.so=libbacktrace.so
@@ -328,6 +394,7 @@ openssl     tags=*
 ## Serial driver
 ################################################################################################
 /sbin/devc-serpl011=devc-serpl011
+/sbin/devc-ser8250=devc-ser8250
 /sbin/devc-pty=devc-pty
 
 
@@ -408,6 +475,18 @@ openssl     tags=*
 /bin/camgrab-rpi5=camgrab-rpi5
 /usr/lib/libcapture-usb-uvc.so=libcapture-usb-uvc.so
 /bin/usbkbd-tty=usbkbd-tty
+
+###########################################################################
+## Bluetooth: QNX's HCI resource manager, the board DLL for BT_ON, and what
+## is not part of this BSP and so optional: the radio's firmware patch
+## (images/BCM4345C0.hcd) and the BTstack based host stack.
+###########################################################################
+/sbin/io-hci=io-hci
+/sbin/io-hci_tester=io-hci_tester
+/lib/dll/hci-ser_generic.so=hci-ser_generic.so
+/lib/dll/hci-board_rpi5.so=hci-board_rpi5.so
+[+optional search=.] /etc/firmware/BCM4345C0.hcd=BCM4345C0.hcd
+[+optional] /usr/sbin/btstack-spp=btstack-spp
 
 
 ################################################################################################

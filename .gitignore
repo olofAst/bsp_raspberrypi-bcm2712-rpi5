@@ -15,3 +15,8 @@
 !/src/hardware/support/**/aarch64/le/Makefile
 /src/hardware/startup/lib/**/asmoff.def
 /src/hardware/**/aarch64/*le*/*.so
+/src/hardware/support/**/aarch64/dll.le/*
+!/src/hardware/support/**/aarch64/dll.le/Makefile
+# Third-party sources and firmware that are fetched, not kept here
+/src/hardware/support/bcm2712/btstack-spp/btstack/
+/images/*.hcd

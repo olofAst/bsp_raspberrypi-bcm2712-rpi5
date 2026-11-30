@@ -63,6 +63,48 @@ Run `msix-rp1 -vv -i 6,31,36` on the target. It prints the RP1 BARs, the PCIe wi
 per-interrupt configuration it found and programmed. `msix-rp1 -B` prints the DMA offset that
 `usb_start.sh` passes to `io-usb-otg` as `bmstr=`.
 
+### Bluetooth
+
+The radio's Bluetooth controller (CYW43455, a BCM4345C0) is on UARTA of the
+BCM2712 at `0x107d50c000`, not on RP1. Its power line `BT_ON` is BCM2712
+GPIO 29. `bt_start.sh` in the image brings it up from these pieces:
+
+| Layer | What | From |
+| --- | --- | --- |
+| UART | `devc-ser8250` as `/dev/ser3` (register shift 2, IRQ 308, 96 MHz clock) | SDP 7.1 |
+| HCI | `io-hci` with `hci-ser_generic.so`: firmware download, baud rate, `/dev/hcibt` | SDP 7.1 |
+| Board | `hci-board_rpi5.so`: drives `BT_ON` for `io-hci` | this BSP |
+| Host stack | `btstack-spp`: a shell over the Serial Port Profile | this BSP, on BTstack |
+
+Two things are not in this repository and are optional at build time:
+
+* **The firmware patch.** Copy `BCM4345C0.hcd` (from Raspberry Pi's
+  `bluez-firmware` package) to `images/` before building the image. Without
+  it Bluetooth is not started.
+* **BTstack.** `btstack-spp` is built only when the BTstack sources are in
+  `src/hardware/support/bcm2712/btstack-spp/btstack`, or where `BTSTACK_ROOT`
+  points:
+
+      git clone https://github.com/bluekitchen/btstack \
+          src/hardware/support/bcm2712/btstack-spp/btstack
+
+  BTstack is free for non-commercial use only; anything else needs a
+  licence from BlueKitchen. Without it the image stops at `/dev/hcibt`.
+
+The download runs at 3000000 baud. `io-hci`'s default of 921600 cannot be
+used: the UART divides 96 MHz by 16 and by an integer, would send at
+1000000, and the controller stops answering.
+
+The radio has no address of its own (it reports 43:45:C0:00:1F:AC). Set
+one with `BT_ADDR=aa:bb:cc:dd:ee:ff` in the environment of `bt_start.sh`, or
+`btstack-spp -a`. Pairings are kept in `/tmp`, so until the next boot,
+unless `btstack-spp -k` names a file on a disk.
+
+Status: `bt_start.sh` up to `/dev/hcibt` was run with the SDP 7.1 binaries
+in QEMU, against an emulated controller. `hci-board_rpi5.so` and
+`btstack-spp` have not been compiled for QNX yet; `btstack-spp` was
+compiled and started on Linux only. Nothing here has run on a real board.
+
 ## Usage (SDP 8.0 documentation)
 
 For more information on this BSP, including how to build it and load it onto your board, see the official BSP User Guide:

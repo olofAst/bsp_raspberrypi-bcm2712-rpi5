@@ -129,6 +129,7 @@ int bsd_mii_mediachange (struct ifnet *ifp)
 
     MDI_PowerupPhy(cgem->mdi, cfg->phy_addr);
     cgem_phy_rgmii_delays(cgem);
+    cgem_phy_disable_eee(cgem);
     MDI_EnableMonitor(cgem->mdi, 0);
     MDI_SetAdvert(cgem->mdi, cfg->phy_addr, cgem->force_link);
     MDI_AutoNegotiate(cgem->mdi, cfg->phy_addr, NoWait);

@@ -44,6 +44,26 @@ static uint16_t cgem_mdi_read(void *hdl, uint8_t phyid, uint8_t reg)
 }
 
 /*
+ * Energy-Efficient Ethernet has to stay off. The MAC is not told about low
+ * power idle, so with EEE negotiated the link sleeps between packets and the
+ * first frame after every pause is lost (seen on a Pi 5: pings 2 ms apart get
+ * through, pings 50 ms apart mostly do not). Raspberry Pi's Linux device tree
+ * marks EEE as broken on this port for the same reason.
+ *
+ * The advertisement is register 7.60, reached through the clause 22 MMD
+ * access registers 13 and 14. Call this before auto-negotiation is started.
+ */
+void cgem_phy_disable_eee(Cgem *cgem)
+{
+    const uint8_t phy = (uint8_t)cgem->cfg.phy_addr;
+
+    cgem_mdi_write(cgem, phy, 13, 0x0007);      /* MMD 7: auto-negotiation */
+    cgem_mdi_write(cgem, phy, 14, 0x003c);      /* register 60: EEE advertisement */
+    cgem_mdi_write(cgem, phy, 13, 0x4007);      /* data, no post increment */
+    cgem_mdi_write(cgem, phy, 14, 0x0000);      /* advertise no EEE mode */
+}
+
+/*
  * The Pi 5 wires its BCM54213PE in "rgmii-id" mode: the PHY has to add the
  * clock delays in both directions. This is what Linux's bcm54xx driver
  * programs for that mode. It is only done for a Broadcom PHY.
@@ -164,6 +184,7 @@ int cgem_ext_phy_init(struct ifnet *ifp, Cgem *cgem)
 
     MDI_ResetPhy(cgem->mdi, phy_idx, WaitBusy);
     cgem_phy_rgmii_delays(cgem);
+    cgem_phy_disable_eee(cgem);
 
     CGEM_INFO("PHY at address %d, vendor OUI %#x", phy_idx, cgem->mdi->PhyData[cfg->phy_addr]->VendorOUI);
 

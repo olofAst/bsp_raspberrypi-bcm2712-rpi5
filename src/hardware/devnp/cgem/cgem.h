@@ -114,6 +114,7 @@ void cgem_set_link(Cgem *, int speed, int duplex);
 
 int cgem_ext_phy_init(struct ifnet *, Cgem *);
 void cgem_phy_rgmii_delays(Cgem *);
+void cgem_phy_disable_eee(Cgem *);
 int bsd_mii_mediachange(struct ifnet *);
 void bsd_mii_initmedia(Cgem *);
 void bsd_mii_finimedia(Cgem *);

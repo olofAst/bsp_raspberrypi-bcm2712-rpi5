@@ -1,0 +1,23 @@
+%C - a shell over Bluetooth (Serial Port Profile), with BTstack on io-hci
+
+Syntax:
+%C [-d device] [-n name] [-a address] [-c command] [-k file] [-p pin] [-l file] [-v] &
+
+Options:
+ -d device   HCI device of io-hci (default /dev/hcibt)
+ -n name     Bluetooth name (default "QNX Raspberry Pi 5")
+ -a address  Set the controller's address, aa:bb:cc:dd:ee:ff. The Pi 5's
+             radio has none of its own until it is given one.
+ -c command  Run this on each connection (default /bin/sh)
+ -k file     Keep the keys of paired devices in file
+             (default /tmp/btstack-spp.keys, which is lost on reboot)
+ -p pin      Accept legacy pairing with this PIN (default: refuse it)
+ -l file     Write a packet log (BlueZ hcidump format) to file
+ -v          Log more
+
+io-hci must have brought the controller up (/dev/hcibt) and devc-pty must
+be running. One connection is served at a time: the board is discoverable
+and connectable while nobody is connected.
+
+Example:
+%C -a b8:27:eb:12:34:56 -c "/bin/ksh -l" &
