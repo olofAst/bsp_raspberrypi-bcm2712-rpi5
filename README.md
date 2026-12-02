@@ -148,9 +148,14 @@ and 200 bytes in one transfer; on the pins a transfer completes (nothing was
 connected to answer). With a logic analyzer on MOSI and SCLK, eight bytes
 sent at 500 kHz decode as sent, in 64 evenly spaced clock pulses, and 200
 bytes at 2 MHz go out as 1600 pulses without a gap. With the analyzer on
-CE1 as well, a transfer to device 1 in clock mode 3 shows the chip select
+the chip selects as well, a transfer to device 1 in clock mode 3 shows CE1
 low from 1.5 us before the first clock pulse to 1 us after the last, and
-decodes as sent. CE0 has not been probed yet. I2C was checked with a logic analyzer on the bus and a Witty Pi 5 HAT
+one to device 0 shows CE0 low around its 64 pulses in the same way; both
+decode as sent. During transfers of 120 and 200 bytes the analyzer (a 24 MHz
+clone on flying leads) also showed single-sample spikes, 83 ns, on the CE0
+channel while the clock ran on without a gap; they are taken for crosstalk,
+since the controller stops its clock when it releases the chip select, but
+that has not been confirmed with an oscilloscope. I2C was checked with a logic analyzer on the bus and a Witty Pi 5 HAT
 as the device: `i2c-scan` finds it at address 0x51, the analyzer decodes
 all 112 address probes with one acknowledge, a write followed by a read
 with a repeated start, and a clock of 103 kHz.
