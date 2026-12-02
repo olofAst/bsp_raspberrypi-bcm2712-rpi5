@@ -1,6 +1,6 @@
 %C - state and clock of a Witty Pi 5 power management HAT
 
-%C [-d device] [-a address] [-r] [-s] [-g] [-q]
+%C [-d device] [-a address] [-r] [-s] [-g] [-q] [-w]
 
 Prints the HAT's firmware version, supply voltages and output current,
 power state, its clock and its temperature. Without -s nothing on the HAT
@@ -14,6 +14,10 @@ Options:
  -g           set the system time from the HAT's clock; refused if the HAT's
               clock was never set
  -q           do not print the state (with -s or -g)
+ -w           watch: stay running and shut the system down (shutdown -b) when
+              the HAT asks for it (button, alarm, supply voltage, temperature),
+              before the HAT cuts the power. Exits at once if there is no
+              Witty Pi 5. Start it in the background:  %C -w &
 
 The HAT's clock is kept in UTC. It has a battery, so at boot:  %C -g -q
 

@@ -33,6 +33,8 @@
 #define REG_RPI_STATE           13
 #define REG_ACTION_REASON       14
 #define REG_CONF_POWER_CUT_DELAY 18
+#define REG_ADMIN_SHUTDOWN       71      /* reading it is also the watchdog heartbeat */
+#define ADMIN_TURN_RPI_OFF      1       /* the HAT asks for a shutdown, power is cut after the delay */
 #define REG_CONF_WATCHDOG       29
 #define REG_RTC_SEC             80
 #define REG_TEMP_MSB            96
@@ -41,7 +43,8 @@
 static int fd = -1;
 static unsigned addr = 0x51;
 
-static int rd(unsigned reg)
+/* Read one register; -1 if the HAT does not answer. */
+static int rd_try(unsigned reg)
 {
     struct {
         i2c_sendrecv_t  hdr;
@@ -55,12 +58,18 @@ static int rd(unsigned reg)
     msg.hdr.recv_len = 1;
     msg.hdr.stop = 1;
     msg.data[0] = (uint8_t)reg;
-    const int err = devctl(fd, DCMD_I2C_SENDRECV, &msg, sizeof(msg), NULL);
-    if (err != EOK) {
-        fprintf(stderr, "wittypi: register %u: %s\n", reg, strerror(err));
+    errno = devctl(fd, DCMD_I2C_SENDRECV, &msg, sizeof(msg), NULL);
+    return (errno == EOK) ? msg.data[0] : -1;
+}
+
+static int rd(unsigned reg)
+{
+    const int v = rd_try(reg);
+    if (v == -1) {
+        fprintf(stderr, "wittypi: register %u: %s\n", reg, strerror(errno));
         exit(EXIT_FAILURE);
     }
-    return msg.data[0];
+    return v;
 }
 
 static void wr(unsigned reg, unsigned value)
@@ -165,13 +174,43 @@ static int clock_from_hat(void)
     return EXIT_SUCCESS;
 }
 
+/*
+ * Wait for the HAT to ask for a shutdown (button, alarm, supply voltage,
+ * temperature) and shut the system down before the HAT cuts the power.
+ * Returns at once, without a message, if there is no Witty Pi 5.
+ */
+static int watch(void)
+{
+    unsigned failures = 0;
+
+    if (rd_try(REG_FW_ID) != 0x51) {
+        return EXIT_SUCCESS;
+    }
+    for (;;) {
+        const int req = rd_try(REG_ADMIN_SHUTDOWN);
+        if (req == ADMIN_TURN_RPI_OFF) {
+            printf("wittypi: the HAT asks for a shutdown (power is cut in %d s)\n", rd_try(REG_CONF_POWER_CUT_DELAY));
+            (void)fflush(stdout);
+            sync();
+            return system("shutdown -b");
+        }
+        /* one failed read is not a reason to stop: the bus is shared */
+        failures = (req == -1) ? (failures + 1U) : 0U;
+        if (failures >= 30U) {
+            fprintf(stderr, "wittypi: the HAT stopped answering, not watching it any more\n");
+            return EXIT_FAILURE;
+        }
+        (void)sleep(1);
+    }
+}
+
 int main(int argc, char **argv)
 {
     const char  *path = "/dev/i2c1";
-    int         opt, raw = 0, set_hat = 0, set_sys = 0, quiet = 0;
+    int         opt, raw = 0, set_hat = 0, set_sys = 0, quiet = 0, do_watch = 0;
     static const char *const states[] = { "off", "starting", "on", "stopping" };
 
-    while ((opt = getopt(argc, argv, "d:a:rsgq")) != -1) {
+    while ((opt = getopt(argc, argv, "d:a:rsgqw")) != -1) {
         switch (opt) {
         case 'd': path = optarg; break;
         case 'a': addr = (unsigned)strtoul(optarg, NULL, 0); break;
@@ -179,6 +218,7 @@ int main(int argc, char **argv)
         case 's': set_hat = 1; break;
         case 'g': set_sys = 1; break;
         case 'q': quiet = 1; break;
+        case 'w': do_watch = 1; break;
         default:  return EXIT_FAILURE;
         }
     }
@@ -193,6 +233,9 @@ int main(int argc, char **argv)
     }
     if (set_sys && (clock_from_hat() != EXIT_SUCCESS)) {
         return EXIT_FAILURE;
+    }
+    if (do_watch) {
+        return watch();
     }
     if (quiet) {
         return EXIT_SUCCESS;

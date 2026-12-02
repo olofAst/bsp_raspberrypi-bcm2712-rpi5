@@ -268,7 +268,12 @@ i2c-dwc-rpi5 -p0x1f00074000 -c200000000 -q0xa8 --u1
 waitfor /dev/i2c1 4
 # System time from the battery backed clock of a Witty Pi 5 HAT, if there is
 # one and its clock was set (wittypi -s)
-wittypi -g -q 2>/dev/null
+# Shut down cleanly when the HAT asks for it (its button, an alarm, low supply
+# voltage), before it cuts the power. Exits at once if there is no such HAT.
+if [ -e /dev/i2c1 ]; then
+    wittypi -g -q 2>/dev/null
+    wittypi -w &
+fi
 
 gpio-rp1 set 7-8 a0 pu
 gpio-rp1 set 9-11 a0 pd
