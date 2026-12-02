@@ -9,7 +9,7 @@
 ##   - USB uses the stock SDP 7.1 xHCI driver (devu-hcd-xhci.so) on the two RP1 controllers.
 ##   - networking is io-pkt with a new driver for the RP1 on-board Ethernet (devnp-cgem.so)
 ##     and USB Ethernet adapters.
-##   - I2C, SPI and Wi-Fi are not ported.
+##   - I2C1 and SPI0 of the RP1 are started on the 40-pin header (i2c-dwc-rpi5, spi-master with spi-dwc.so).
 ##
 ################################################################################################
 
@@ -86,6 +86,11 @@
     ## Network (USB Ethernet adapters), remote debug
     #######################################################################
     ksh /proc/boot/net_start.sh
+
+    #######################################################################
+    ## I2C and SPI on the 40-pin header (RP1)
+    #######################################################################
+    ksh /proc/boot/i2c_spi_start.sh
 
     #######################################################################
     ## Wi-Fi (CYW43455 on the BCM2712's second SD controller)
@@ -177,7 +182,7 @@ rp1_start.sh = {
 # Program the RP1 MSI-X vectors: 6=Ethernet 31=USB host 0 36=USB host 1,
 # 25/42..46=UART0..5. RP1 irq n is delivered as GIC interrupt 160+n.
 echo "Configuring RP1 interrupts ..."
-if msix-rp1 -v -i 6,31,36,25,42,43,44,45,46; then
+if msix-rp1 -v -i 6,8,31,36,25,42,43,44,45,46; then
     echo ok > /dev/shmem/rp1_ok
 else
     echo "RP1 is not usable: USB, RP1 UARTs and RP1 GPIO are disabled."
@@ -190,7 +195,7 @@ usb_start.sh = {
 #!/bin/sh
 if [ ! -e /dev/shmem/rp1_ok ]; then
     # second chance when started by hand after "msix-rp1 -f"
-    msix-rp1 -i 6,31,36,25,42,43,44,45,46 && echo ok > /dev/shmem/rp1_ok
+    msix-rp1 -i 6,8,31,36,25,42,43,44,45,46 && echo ok > /dev/shmem/rp1_ok
 fi
 if [ ! -e /dev/shmem/rp1_ok ]; then
     echo "Not starting USB: RP1 is not configured"
@@ -246,6 +251,26 @@ fi
 
 devc-pty
 qconn
+}
+
+i2c_spi_start.sh = {
+#!/bin/sh
+# I2C1 and SPI0 of the RP1, on the 40-pin header:
+#   I2C1: SDA GPIO2 (pin 3), SCL GPIO3 (pin 5)                      -> /dev/i2c1
+#   SPI0: MOSI GPIO10 (19), MISO GPIO9 (21), SCLK GPIO11 (23),
+#         CE0 GPIO8 (24), CE1 GPIO7 (26)                            -> /dev/spi0
+if [ ! -e /dev/shmem/rp1_ok ]; then exit 0; fi
+echo "Starting I2C1 and SPI0 (/dev/i2c1, /dev/spi0) ..."
+gpio-rp1 set 2 a3 pu
+gpio-rp1 set 3 a3 pu
+# 0xa8 = 168: RP1 interrupt 8 through the MIP
+i2c-dwc-rpi5 -p0x1f00074000 -c200000000 -q0xa8 --u1
+waitfor /dev/i2c1 4
+
+gpio-rp1 set 7-8 a0 pu
+gpio-rp1 set 9-11 a0 pd
+spi-master -u0 -d dwc base=0x1f00050000
+waitfor /dev/spi0 4
 }
 
 wifi_start.sh = {
@@ -541,6 +566,18 @@ openssl     tags=*
 /bin/fbdemo-rpi5=fbdemo-rpi5
 /bin/peek=peek
 /bin/wifi-probe=wifi-probe
+
+###########################################################################
+## I2C (DesignWare, RP1) and SPI (DesignWare SSI, RP1)
+###########################################################################
+/sbin/i2c-dwc-rpi5=i2c-dwc-rpi5
+/bin/isend=isend
+/bin/isendrecv=isendrecv
+/bin/i2c-scan=i2c-scan
+/sbin/spi-master=spi-master
+/lib/dll/spi-dwc.so=spi-dwc.so
+/bin/spi-test=spi-test
+/bin/wittypi=wittypi
 /bin/wifi-fwload=wifi-fwload
 /bin/camgrab-rpi5=camgrab-rpi5
 /usr/lib/libcapture-usb-uvc.so=libcapture-usb-uvc.so

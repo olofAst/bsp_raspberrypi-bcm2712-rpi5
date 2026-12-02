@@ -1,0 +1,16 @@
+%C - exchange bytes with an SPI device through spi-master
+
+%C [-d device] [-c n] [-s hz] [-m mode] [-b bits] [byte ...]
+
+The bytes (hexadecimal) are clocked out and what came back is printed.
+Without bytes a counting pattern of 16 bytes is sent. With the driver's
+"loopback" option, or MOSI wired to MISO, the answer equals what was sent,
+and the program says whether it does.
+
+Options:
+ -d device   spi-master device, default /dev/spi0
+ -c n        chip select 0 or 1, default 0
+ -s hz       clock rate, default 1000000
+ -m mode     clock mode 0 to 3 (CPOL, CPHA), default 0
+ -b bits     bits per word, 8 (default), 16 or 32
+ -n count    length of the counting pattern, default 16 bytes

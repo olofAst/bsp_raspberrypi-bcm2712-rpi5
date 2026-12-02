@@ -1,0 +1,27 @@
+%C Driver for the DesignWare SSI SPI controllers of the Raspberry Pi 5's RP1
+
+Syntax:
+    spi-master -u<unit> -d dwc [option[,option ...]] &
+
+Options:
+    base=addr     Controller's address (default 0x1f00050000, SPI0)
+                  SPI1 0x1f00054000, SPI2 0x1f00058000, SPI3 0x1f0005c000,
+                  SPI5 0x1f00064000
+    clock=hz      Controller's input clock (default 200000000)
+    loopback      Connect the controller's output to its input inside the
+                  chip: what is written is read back, with no wiring.
+                  Nothing appears on the pins meanwhile.
+    verbose       Log every transfer to slogger
+
+Example, SPI0 on the 40-pin header (MOSI pin 19, MISO pin 21, SCLK pin 23,
+CE0 pin 24, CE1 pin 26):
+    gpio-rp1 set 7-8 a0 pu ; gpio-rp1 set 9-11 a0 pd
+    spi-master -u0 -d dwc base=0x1f00050000 &
+
+Devices 0 and 1 are the two chip selects. Words of 4 to 32 bits, most
+significant bit first, chip select active low; all four clock modes.
+
+The controller is polled, not interrupt driven. It lowers the chip select
+while its transmit FIFO has data, so the driver keeps the FIFO fed for the
+whole transfer; transfers of up to 64 words are loaded before the chip
+select goes down and cannot be interrupted.

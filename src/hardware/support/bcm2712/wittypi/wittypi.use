@@ -1,0 +1,15 @@
+%C - read the state of a Witty Pi 5 power management HAT
+
+%C [-d device] [-a address] [-r]
+
+Prints the HAT's firmware version, supply voltages and output current,
+power state, its clock and its temperature. Read only: nothing on the HAT
+is changed.
+
+Options:
+ -d device    I2C bus, default /dev/i2c1
+ -a address   the HAT's I2C address, default 0x51
+ -r           also dump registers 0 to 103 as numbers
+
+The register numbers are those of UUGear's firmware (src/i2c.h of
+github.com/uugear/Witty-Pi-5-Firmware).

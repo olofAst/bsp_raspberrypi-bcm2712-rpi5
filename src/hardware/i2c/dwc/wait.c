@@ -280,7 +280,7 @@ i2c_status_t dwc_i2c_wait_complete(dwc_dev_t* const dev)
         }
 
         if (dwc_i2c_process_intr(dev) == EAGAIN) {
-            (void)InterruptUnmask(dev->irq, dev->iid);
+            dwc_i2c_intr_done(dev);
             continue;
         }
 
@@ -291,7 +291,7 @@ i2c_status_t dwc_i2c_wait_complete(dwc_dev_t* const dev)
         /* Disabled interrupts */
         i2c_reg_write32(dev, DW_IC_INTR_MASK, 0);
 
-        (void)InterruptUnmask(dev->irq, dev->iid);
+        dwc_i2c_intr_done(dev);
 
         return (i2c_status_t)dev->status;
     }

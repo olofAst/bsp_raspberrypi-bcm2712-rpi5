@@ -42,6 +42,7 @@
 #ifndef I2C_DWC_PROTO_H_INCLUDED
 #define I2C_DWC_PROTO_H_INCLUDED
 
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <errno.h>
@@ -51,6 +52,16 @@
 #include <sys/slogcodes.h>
 #include <fcntl.h>
 #include <hw/i2c.h>
+#include <hw/inout.h>
+#include <sys/neutrino.h>
+
+/*
+ * SDP 7.1: libi2c-master has no i2c_slogf(). Errors always go to slogger,
+ * the rest only when the driver runs verbose.
+ */
+#define i2c_slogf(verbose, severity, ...) \
+    ((void)((((severity) <= _SLOG_ERROR) || ((verbose) > 0)) ? \
+        slogf(_SLOG_SETCODE(_SLOGC_CHAR, 0), (severity), __VA_ARGS__) : 0))
 #include "dwc_i2c.h"
 
 #ifdef DWC_SUPPORT_PCI
@@ -88,6 +99,7 @@ typedef struct {
 
     /* Interrupt */
     int             iid;
+    uintptr_t       rp1_iack;       // RP1 MSIX_CFG "set" register of this interrupt, 0 if none
 
     /* Slave address */
     unsigned        slave_addr;
@@ -170,6 +182,27 @@ int32_t dwc_i2c_wait_bus_not_busy(dwc_dev_t* const dev);
 i2c_status_t dwc_i2c_send(void *hdl, void *buf, uint32_t len, uint32_t stop);
 i2c_status_t dwc_i2c_recv(void *hdl, void *buf, uint32_t len, uint32_t stop);
 int32_t dwc_i2c_handle_common_option(dwc_dev_t *dev, int32_t opt);
+
+/*
+ * SDP 7.1 port: msix-rp1 leaves RP1's level interrupts in "acknowledge" mode.
+ * RP1 then sends one MSI-X message and waits until the driver, having serviced
+ * the device, writes IACK; with the line still asserted it sends the next one.
+ */
+#define RP1_MSIX_GIC_IRQ_BASE       160
+#define RP1_MSIX_NUM_IRQS           61
+#define RP1_MSIX_CFG_PADDR          0x1f00108000ULL
+#define RP1_MSIX_CFG_SIZE           0x1000U
+#define RP1_MSIX_CFG_SET(irq)       (0x800U + 0x008U + ((unsigned)(irq) * 4U))
+#define RP1_MSIX_CFG_IACK           (1U << 2)
+
+static inline
+void dwc_i2c_intr_done(dwc_dev_t *dev)
+{
+    if (dev->rp1_iack != 0U) {
+        out32(dev->rp1_iack, RP1_MSIX_CFG_IACK);
+    }
+    (void)InterruptUnmask(dev->irq, dev->iid);
+}
 
 static inline
 bool xmit_FIFO_is_full(dwc_dev_t *dev)

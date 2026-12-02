@@ -22,3 +22,4 @@
 /images/*.hcd
 /images/brcmfmac43455-sdio.*
 /images/wifi.conf
+/src/hardware/i2c/dwc/aarch64/rpi5.le/i2c-dwc-rpi5*

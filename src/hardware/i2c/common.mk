@@ -13,6 +13,10 @@ INSTALLDIR = sbin
 
 LIBS = i2c-master drvr secpol
 
+# SDP 7.1: sendrecv.c replaces a function inside the SDP 8.0 i2c-master library and
+# needs that library's internals. The 7.1 library's own send-then-receive is used.
+EXCLUDE_OBJS += sendrecv.o
+
 USEFILE=$(PROJECT_ROOT)/$(SECTION)/Usemsg
 
 -include $(SECTION_ROOT)/extra.mk

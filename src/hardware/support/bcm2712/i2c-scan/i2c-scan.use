@@ -1,0 +1,10 @@
+%C - list the devices that answer on an I2C bus
+
+%C [-r] [-v] [device]
+
+Addresses 0x08 to 0x77 of the bus (default /dev/i2c1) are tried one after
+the other with a one-byte read; those that acknowledge are listed.
+
+Options:
+ -r   also print the byte each device returned
+ -v   also say why the other addresses did not answer

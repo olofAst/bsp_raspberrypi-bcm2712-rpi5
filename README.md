@@ -30,7 +30,9 @@ version (see [Wi-Fi](#wi-fi)).
 | Network | `io-pkt` with the on-board Ethernet and USB Ethernet adapters (`asix`, `smsc9500`, `usbnet`) |
 | On-board Ethernet (`devnp-cgem.so`, interface `cgem0`) | New io-pkt driver for the Cadence GEM MAC in the RP1. Works in the emulator and on real hardware (DHCP, ping, TCP). 1000 Mbit/s links only |
 | Wi-Fi (`devnp-bwfm.so`, interface `bwfm0`) | New: io-pkt port of NetBSD's `bwfm` driver for the CYW43455. Open and WPA2-PSK networks, see [Wi-Fi](#wi-fi). Works in the emulator and on real hardware (DHCP, ping, TCP); still a first version |
-| I2C, SPI, PCIe expansion port | **Not ported** (no SDP 7.1 drivers / frameworks); the I2C and SPI sources are kept but excluded from the build with `Makefile.dnm` |
+| I2C (`i2c-dwc-rpi5`, `/dev/i2c1`) | The SDP 8.0 driver for RP1's DesignWare I2C, adapted to the 7.1 `i2c-master` library and to this port's RP1 interrupt handling. See [I2C and SPI](#i2c-and-spi) |
+| SPI (`spi-dwc.so`, `/dev/spi0`) | New driver for RP1's DesignWare SSI, written for the 7.1 `spi-master` framework. The SDP 8.0 driver (`src/hardware/spi`, for the `io-spi` framework that 7.1 does not have) is kept but not built |
+| PCIe expansion port | **Not ported** (no BCM2712 PCIe driver for SDP 7.1) |
 
 ### Build
 
@@ -57,17 +59,23 @@ shell is also reachable over Bluetooth, see [Bluetooth](#bluetooth).
 
 ### Emulator
 
-`images/run-qemu.sh` boots the image on the minimal `raspi5` machine of the
+`images/run-qemu.sh` boots the image on the `raspi5` machine of the
 [Ebiroll/qemu-stm32](https://github.com/Ebiroll/qemu-stm32) QEMU fork (`hw/arm/raspi5.c`):
 
 ```
 QEMU=<qemu build dir>/qemu-system-aarch64 images/run-qemu.sh [sd.img] [bcm2712-rpi-5-b.dtb]
 ```
 
-That machine has the four Cortex-A76 cores, GIC, debug UART, mailbox and SD controller. It has no
-PCIe/RP1, so `msix-rp1` reports that the link is down and USB, the RP1 UARTs and RP1 GPIO are not
-exercised. Verified in the emulator: startup, SMP bring-up through PSCI, the serial console,
-the SD driver (mount, write, read back) and the shell.
+That machine has the four Cortex-A76 cores, GIC, debug UART, mailbox and SD controller, and
+PCIe2 with RP1 behind it: the two xHCI controllers, the Ethernet MAC, the RP1 UARTs and the
+Bluetooth controller. The script starts it with `pciex4-reset=off`, the machine's counterpart of
+`pciex4_reset=0` in `config.txt`. Seen working there with the current image: startup, SMP
+bring-up through PSCI, the serial console, `msix-rp1` finding RP1, both USB host controllers,
+`cgem0` with a DHCP address, the UART0 console (`/dev/ser1`) and Bluetooth up to `/dev/hcibt`;
+earlier also the SD driver (mount, write, read back), with an SD image given to the script.
+It has no Wi-Fi chip and no RP1 I2C, and its RP1 SPI does not answer like the real controller
+(`/dev/spi0` appears, a transfer fails); for those use the hardware, or for Wi-Fi the machine
+below.
 
 The fork's fuller `raspi5b` machine also has PCIe2 with RP1 (Ethernet, USB, UARTs), the Bluetooth
 controller and, with `sdio-wifi=on`, the Wi-Fi chip. It offers one open network, `qemu-cyw43455`,
@@ -92,6 +100,67 @@ its gateway.
 Run `msix-rp1 -vv -i 6,31,36` on the target. It prints the RP1 BARs, the PCIe windows and the
 per-interrupt configuration it found and programmed. `msix-rp1 -B` prints the DMA offset that
 `usb_start.sh` passes to `io-usb-otg` as `bmstr=`.
+
+### I2C and SPI
+
+`i2c_spi_start.sh` in the image starts one bus of each on the 40-pin header:
+
+| Bus | Device | Header pins | Driver |
+| --- | --- | --- | --- |
+| I2C1 | `/dev/i2c1` | SDA GPIO2 (pin 3), SCL GPIO3 (pin 5) | `i2c-dwc-rpi5 -p0x1f00074000 -c200000000 -q0xa8 --u1` |
+| SPI0 | `/dev/spi0` | MOSI GPIO10 (19), MISO GPIO9 (21), SCLK GPIO11 (23), CE0 GPIO8 (24), CE1 GPIO7 (26) | `spi-master -u0 -d dwc base=0x1f00050000` |
+
+Both controllers are in RP1. The pins are switched to their bus function with
+`gpio-rp1` first (`gpio-rp1 funcs` lists what each pin can do); other RP1
+buses can be started the same way on other pins with another address and
+unit number. The I2C interrupt (RP1 interrupt 8, GIC 168) is in the list
+`rp1_start.sh` gives to `msix-rp1`.
+
+Tools in the image:
+
+```
+i2c-scan -v                 # which addresses answer on /dev/i2c1
+isend / isendrecv           # the SDP's I2C command line tools
+spi-test                    # 16 bytes on /dev/spi0, prints what came back
+spi-test -c 1 -s 4000000 -m 3 -b 16 de ad be ef
+wittypi                     # state of a Witty Pi 5 HAT at address 0x51
+```
+
+To check SPI without any wiring, restart the driver with its controller in
+loopback and run the test again; it then has to read back what it sent:
+
+```
+slay spi-master
+spi-master -u0 -d dwc base=0x1f00050000,loopback
+spi-test -n 200 -s 20000000
+```
+
+The SPI driver polls the controller. The controller lowers the chip select
+by itself while its transmit FIFO holds data, so the driver loads up to 64
+words before selecting the device and keeps the FIFO fed after that; a
+longer transfer could in principle see the chip select rise if the driver
+thread is held up. Words of 4 to 32 bits, most significant bit first, chip
+select active low, all four clock modes, no DMA.
+
+Status, on a Raspberry Pi 5 rev 1.0: both start at boot. SPI passes the
+loopback test with 8, 16 and 32 bit words, clock modes 0 and 3, 1 to 20 MHz
+and 200 bytes in one transfer; on the pins a transfer completes (nothing was
+connected to answer). With a logic analyzer on MOSI and SCLK, eight bytes
+sent at 500 kHz decode as sent, in 64 evenly spaced clock pulses, and 200
+bytes at 2 MHz go out as 1600 pulses without a gap. With the analyzer on
+CE1 as well, a transfer to device 1 in clock mode 3 shows the chip select
+low from 1.5 us before the first clock pulse to 1 us after the last, and
+decodes as sent. CE0 has not been probed yet. I2C was checked with a logic analyzer on the bus and a Witty Pi 5 HAT
+as the device: `i2c-scan` finds it at address 0x51, the analyzer decodes
+all 112 address probes with one acknowledge, a write followed by a read
+with a repeated start, and a clock of 103 kHz.
+
+`wittypi` reads that HAT's state (firmware version, supply voltages, output
+current, power state, clock, temperature) and changes nothing on it.
+
+Checked the same way: UART0 on pin 8 (`echo text > /dev/ser1` decodes at
+115200 baud without framing errors; receive was not tested) and GPIO
+outputs (`gpio-rp1 set <n> op dh`/`dl` on GPIO20 and GPIO21).
 
 ### Wi-Fi
 

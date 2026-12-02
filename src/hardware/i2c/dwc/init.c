@@ -279,6 +279,19 @@ void* dwc_i2c_init(int argc, char *argv[])
 	}
 	logfyi("connected to IRQ %u", dev->irq);
 
+	/* An RP1 interrupt (through MSI-X and the MIP) has to be acknowledged in RP1 */
+	dev->rp1_iack = 0;
+	if ((dev->irq >= RP1_MSIX_GIC_IRQ_BASE) &&
+	    (dev->irq < RP1_MSIX_GIC_IRQ_BASE + RP1_MSIX_NUM_IRQS)) {
+		const uintptr_t cfg = mmap_device_io(RP1_MSIX_CFG_SIZE, RP1_MSIX_CFG_PADDR);
+		if (cfg == (uintptr_t)MAP_FAILED) {
+			logerr("%s: cannot map the RP1 MSI-X configuration", __func__);
+			goto fail_cleanup;
+		}
+		dev->rp1_iack = cfg + RP1_MSIX_CFG_SET(dev->irq - RP1_MSIX_GIC_IRQ_BASE);
+		out32(dev->rp1_iack, RP1_MSIX_CFG_IACK);
+	}
+
 	/* Disable the I2C adapter */
 	(void)dwc_i2c_enable(dev, DW_IC_ENABLE_STATUS_DISABLE);
 
