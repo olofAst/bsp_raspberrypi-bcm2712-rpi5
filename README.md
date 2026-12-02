@@ -4,8 +4,17 @@ QNX Board Support Package (BSP) for the Raspberry Pi 5
 
 ## QNX SDP 7.1 port (branch `qnx_71`)
 
-This branch ports the SDP 8.0 BSP to **QNX SDP 7.1**. It boots to a shell in an emulator (see below) but has
-**not yet been run on real hardware**; USB in particular is untested.
+This branch ports the SDP 8.0 BSP to **QNX SDP 7.1**. It runs on real hardware and in an emulator
+(see below):
+
+* Raspberry Pi 5 rev 1.0 (8 GB, BCM2712 C1 stepping): boots to a shell from the SD card; USB,
+  on-board Ethernet, Wi-Fi, Bluetooth and the firmware framebuffer on HDMI work.
+* Raspberry Pi 5 rev 1.1 (16 GB, BCM2712 D0 stepping): boots to a shell; USB keyboard, Ethernet
+  and Bluetooth work. Wi-Fi has not been tried on it.
+
+Known gaps on hardware: a USB 3 camera streaming at SuperSpeed stalls after a few frames (the same
+camera works at High speed), USB mass storage has not been seen working, and Wi-Fi is a first
+version (see [Wi-Fi](#wi-fi)).
 
 ### What works / what is ported
 
@@ -15,9 +24,9 @@ This branch ports the SDP 8.0 BSP to **QNX SDP 7.1**. It boots to a shell in an 
 | Debug serial (`devc-serpl011`) | 7.1 PL011 driver, with the RP1 UART interrupt acknowledge added |
 | SD card (`devb-sdmmc-bcm2712`) | 7.1 sdmmc driver with the Pi 5 board layer |
 | RP1 interrupts (`msix-rp1`) | Rewritten: programs MSI-X, the MIP and the PCIe inbound window directly, no `pci-server` |
-| USB host | Stock SDP 7.1 `devu-hcd-xhci.so` on the two RP1 xHCI controllers |
+| USB host | Stock SDP 7.1 `devu-hcd-xhci.so` on the two RP1 xHCI controllers. On hardware: keyboards and a UVC camera at High speed |
 | GPIO, mailbox, watchdog, fan utilities | Build unchanged |
-| Framebuffer demo (`fbdemo-rpi5`) | New: draws into the firmware framebuffer obtained through the mailbox (no graphics driver). Verified in the emulator only |
+| Framebuffer demo (`fbdemo-rpi5`) | New: draws into the firmware framebuffer obtained through the mailbox (no graphics driver). Works on real hardware; the display must be connected before power-on, and the firmware keeps its own mode (1920x1080, 16 bit) |
 | Network | `io-pkt` with the on-board Ethernet and USB Ethernet adapters (`asix`, `smsc9500`, `usbnet`) |
 | On-board Ethernet (`devnp-cgem.so`, interface `cgem0`) | New io-pkt driver for the Cadence GEM MAC in the RP1. Works in the emulator and on real hardware (DHCP, ping, TCP). 1000 Mbit/s links only |
 | Wi-Fi (`devnp-bwfm.so`, interface `bwfm0`) | New: io-pkt port of NetBSD's `bwfm` driver for the CYW43455. Open and WPA2-PSK networks, see [Wi-Fi](#wi-fi). Works in the emulator and on real hardware (DHCP, ping, TCP); still a first version |
@@ -42,7 +51,9 @@ then copy `images/ifs-rpi5.bin` and `images/sdboot/config.txt` onto it.
 relies on the firmware leaving the PCIe link to the RP1 I/O controller up. Without it `msix-rp1`
 reports that the link is down and USB does not start.
 
-The console is the 3-pin debug UART header (115200 8N1).
+The console is the 3-pin debug UART header (115200 8N1). A USB keyboard types into the same
+console (`usbkbd-tty`, Swedish layout by default: `-l us` in `usb_start.sh` changes it), and a
+shell is also reachable over Bluetooth, see [Bluetooth](#bluetooth).
 
 ### Emulator
 
