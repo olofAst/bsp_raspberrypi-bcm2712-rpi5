@@ -1,0 +1,26 @@
+%C - DSI display output of the Raspberry Pi 5 (RP1) for the Raspberry Pi 7 inch touch display
+
+Syntax:
+%C [options] [start|stop|status|backlight]
+
+Commands:
+   start       (default) power the display up, start video and show the frame buffer
+   stop        stop video and power the display down
+   status      print the state of the DSI host, the PHY and the pixel DMA
+   backlight   only set the backlight (-b)
+
+Options:
+   -p port     MIPI connector: 1 = "CAM/DISP 1" (default), 0 = "CAM/DISP 0"
+   -d device   I2C bus of that connector (default /dev/i2c4 for port 1, /dev/i2c6 for port 0)
+   -B offset   what RP1 adds to a physical address to reach host memory; use the
+               value printed by "msix-rp1 -B" (default 0)
+   -b level    backlight, 0-255 (default 255)
+   -t          draw colour bars into the frame buffer
+   -n          no panel: bring up the DSI host, PHY and DMA only (no I2C, no bridge setup)
+   -v          print what is being done
+
+The frame buffer is the shared memory object /rpi5-dsi-fb (/dev/shmem/rpi5-dsi-fb):
+800 x 480 pixels, 4 bytes a pixel (0xXXRRGGBB), 3200 bytes a row. RP1 reads it
+straight from memory, so map it with PROT_NOCACHE.
+
+The display needs the 22-pin to 15-pin "Raspberry Pi 5 display cable" and 5 V power.

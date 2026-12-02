@@ -266,6 +266,9 @@ gpio-rp1 set 3 a3 pu
 # 0xa8 = 168: RP1 interrupt 8 through the MIP
 i2c-dwc-rpi5 -p0x1f00074000 -c200000000 -q0xa8 --u1
 waitfor /dev/i2c1 4
+# System time from the battery backed clock of a Witty Pi 5 HAT, if there is
+# one and its clock was set (wittypi -s)
+wittypi -g -q 2>/dev/null
 
 gpio-rp1 set 7-8 a0 pu
 gpio-rp1 set 9-11 a0 pd
