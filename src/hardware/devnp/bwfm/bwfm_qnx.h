@@ -5,6 +5,7 @@
 #ifndef BWFM_QNX_H
 #define BWFM_QNX_H
 
+#include "bpfilter.h"		/* NBPFILTER: without it the bpf taps are compiled out */
 #include <io-pkt/iopkt_driver.h>
 #include <sys/param.h>
 #include <sys/types.h>

@@ -2207,6 +2207,16 @@ bwfm_rx(struct bwfm_softc *sc, struct mbuf *m)
 	}
 
 	m->m_pkthdr.rcvif = ifp;
+	/*
+	 * io-pkt (as NetBSD before if_percpuq): the driver counts the packet and
+	 * hands it to the packet filter. Without the tap dhclient, which reads
+	 * through bpf, never sees an answer.
+	 */
+	if_statinc(ifp, if_ipackets);
+#if NBPFILTER > 0
+	if (ifp->if_bpf)
+		bpf_mtap(ifp->if_bpf, m);
+#endif
 	(*ifp->if_input)(ifp, m);
 }
 

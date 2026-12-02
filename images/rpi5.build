@@ -88,6 +88,11 @@
     ksh /proc/boot/net_start.sh
 
     #######################################################################
+    ## Wi-Fi (CYW43455 on the BCM2712's second SD controller)
+    #######################################################################
+    ksh /proc/boot/wifi_start.sh
+
+    #######################################################################
     ## Fan
     #######################################################################
     ksh /proc/boot/fan_start.sh
@@ -241,6 +246,64 @@ fi
 
 devc-pty
 qconn
+}
+
+wifi_start.sh = {
+#!/bin/sh
+# Wi-Fi: the CYW43455's SDIO side is on the BCM2712's second SD controller
+# (not on RP1). devnp-bwfm.so loads the chip's firmware and gives bwfm0.
+#   /etc/firmware/brcmfmac43455-sdio.bin .txt .clm_blob   firmware (see README.md)
+#   /etc/wifi.conf                                         ssid= and psk= lines
+# (No braces in this script: they would end this inline file.)
+if [ ! -e /etc/firmware/brcmfmac43455-sdio.bin ]; then
+    echo "Wi-Fi: not started, no firmware in /etc/firmware (see README.md)"
+    exit 0
+fi
+if [ ! -e /dev/socket ]; then
+    echo "Wi-Fi: not started, no network stack"
+    exit 0
+fi
+echo "Starting Wi-Fi (bwfm0) ..."
+
+# The SDIO pins. The number of a pin's SD2 function differs between SoC
+# steppings, so it is looked up by name in what gpio-bcm lists.
+for PINDEF in 30:pn 31:pu 32:pu 33:pu 34:pu 35:pu; do
+    PIN=$(echo $PINDEF | cut -d: -f1)
+    PULL=$(echo $PINDEF | cut -d: -f2)
+    N=-1
+    ALT=
+    for F in $(gpio-bcm funcs $PIN | grep "^$PIN "); do
+        case $F in SD2_*) ALT=a$N;; esac
+        N=$((N + 1))
+    done
+    if [ -n "$ALT" ]; then
+        gpio-bcm set $PIN $ALT $PULL > /dev/null
+    else
+        echo "Wi-Fi: GPIO $PIN has no SD2 function"
+    fi
+done
+# WL_ON low and high: the chip has to come fresh out of reset, or it can
+# answer every register read with the data of the read before
+gpio-bcm set 28 op pn dl > /dev/null
+sleep 1
+gpio-bcm set 28 op pn dh > /dev/null
+sleep 1
+
+if [ -e /etc/wifi.conf ]; then
+    mount -T io-pkt -o conf=/etc/wifi.conf /lib/dll/devnp-bwfm.so
+else
+    echo "Wi-Fi: no /etc/wifi.conf, the driver is loaded without a network to join"
+    mount -T io-pkt /lib/dll/devnp-bwfm.so
+fi
+if_up -p -r 10 bwfm0
+if [ $? -ne 0 ]; then
+    echo "Wi-Fi: no bwfm0 interface, see slog2info"
+    exit 1
+fi
+ifconfig bwfm0 up
+if [ -e /etc/wifi.conf ]; then
+    dhclient -m -lf /dev/shmem/dhclient-wifi.leases -pf /dev/shmem/dhclient-wifi.pid -nw bwfm0
+fi
 }
 
 bt_start.sh = {
@@ -446,6 +509,7 @@ openssl     tags=*
 /usr/bin/ping=ping
 
 /lib/dll/devnp-cgem.so=devnp-cgem.so
+/lib/dll/devnp-bwfm.so=devnp-bwfm.so
 /lib/dll/devnp-asix.so=devnp-asix.so
 /lib/dll/devnp-smsc9500.so=devnp-smsc9500.so
 /lib/dll/devnp-usbnet.so=devnp-usbnet.so
@@ -492,6 +556,15 @@ openssl     tags=*
 /lib/dll/hci-ser_generic.so=hci-ser_generic.so
 /lib/dll/hci-board_rpi5.so=hci-board_rpi5.so
 [+optional search=.] /etc/firmware/BCM4345C0.hcd=BCM4345C0.hcd
+
+###########################################################################
+## Wi-Fi: firmware of the CYW43455 and the network to join. Neither is part
+## of the BSP: put the files into images/ (see README.md).
+###########################################################################
+[+optional search=.] /etc/firmware/brcmfmac43455-sdio.bin=brcmfmac43455-sdio.bin
+[+optional search=.] /etc/firmware/brcmfmac43455-sdio.txt=brcmfmac43455-sdio.txt
+[+optional search=.] /etc/firmware/brcmfmac43455-sdio.clm_blob=brcmfmac43455-sdio.clm_blob
+[+optional search=. perms=0600] /etc/wifi.conf=wifi.conf
 [+optional] /usr/sbin/btstack-spp=btstack-spp
 
 

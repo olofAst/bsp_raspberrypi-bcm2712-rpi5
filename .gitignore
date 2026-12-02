@@ -20,3 +20,5 @@
 # Third-party sources and firmware that are fetched, not kept here
 /src/hardware/support/bcm2712/btstack-spp/btstack/
 /images/*.hcd
+/images/brcmfmac43455-sdio.*
+/images/wifi.conf

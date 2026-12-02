@@ -19,8 +19,9 @@ This branch ports the SDP 8.0 BSP to **QNX SDP 7.1**. It boots to a shell in an 
 | GPIO, mailbox, watchdog, fan utilities | Build unchanged |
 | Framebuffer demo (`fbdemo-rpi5`) | New: draws into the firmware framebuffer obtained through the mailbox (no graphics driver). Verified in the emulator only |
 | Network | `io-pkt` with the on-board Ethernet and USB Ethernet adapters (`asix`, `smsc9500`, `usbnet`) |
-| On-board Ethernet (`devnp-cgem.so`, interface `cgem0`) | New io-pkt driver for the Cadence GEM MAC in the RP1. Works in the emulator (DHCP, ping, TCP); not yet run on real hardware. 1000 Mbit/s links only |
-| Wi-Fi, I2C, SPI, PCIe expansion port | **Not ported** (no SDP 7.1 drivers / frameworks); the I2C and SPI sources are kept but excluded from the build with `Makefile.dnm` |
+| On-board Ethernet (`devnp-cgem.so`, interface `cgem0`) | New io-pkt driver for the Cadence GEM MAC in the RP1. Works in the emulator and on real hardware (DHCP, ping, TCP). 1000 Mbit/s links only |
+| Wi-Fi (`devnp-bwfm.so`, interface `bwfm0`) | New: io-pkt port of NetBSD's `bwfm` driver for the CYW43455. Open and WPA2-PSK networks, see [Wi-Fi](#wi-fi). Works in the emulator and on real hardware (DHCP, ping, TCP); still a first version |
+| I2C, SPI, PCIe expansion port | **Not ported** (no SDP 7.1 drivers / frameworks); the I2C and SPI sources are kept but excluded from the build with `Makefile.dnm` |
 
 ### Build
 
@@ -57,11 +58,96 @@ PCIe/RP1, so `msix-rp1` reports that the link is down and USB, the RP1 UARTs and
 exercised. Verified in the emulator: startup, SMP bring-up through PSCI, the serial console,
 the SD driver (mount, write, read back) and the shell.
 
+The fork's fuller `raspi5b` machine also has PCIe2 with RP1 (Ethernet, USB, UARTs), the Bluetooth
+controller and, with `sdio-wifi=on`, the Wi-Fi chip. It offers one open network, `qemu-cyw43455`,
+so build the image with `ssid=qemu-cyw43455` as the only line of `images/wifi.conf`:
+
+```
+qemu-system-aarch64 -M raspi5b,pcie2-preinit=on,kernel-address=0x80000,sdio-wifi=on -m 4G \
+    -kernel images/ifs-rpi5.bin \
+    -nic user,hostfwd=tcp:127.0.0.1:8000-:8000 \
+    -nic user,model=cyw43455-sdio,net=10.0.3.0/24 \
+    -serial mon:stdio -display none
+```
+
+The first `-nic` is RP1's Ethernet (`cgem0`), with the guest's `qconn` forwarded to port 8000 of
+the host; the second is the Wi-Fi chip (`bwfm0`). Give only one `-serial`: a second one replaces
+the emulated Bluetooth controller. `RPI5_ADDR=127.0.0.1 tools/qsh.py 'ifconfig bwfm0'` runs a
+command in the guest. Verified this way: firmware download, join, DHCP on `bwfm0` and ping of
+its gateway.
+
 ### If USB does not come up
 
 Run `msix-rp1 -vv -i 6,31,36` on the target. It prints the RP1 BARs, the PCIe windows and the
 per-interrupt configuration it found and programmed. `msix-rp1 -B` prints the DMA offset that
 `usb_start.sh` passes to `io-usb-otg` as `bmstr=`.
+
+### Wi-Fi
+
+The radio's Wi-Fi side (CYW43455) is an SDIO card on the BCM2712's second SD
+controller at `0x1001100000`, not on RP1. Its power line `WL_ON` is BCM2712
+GPIO 28, its pins are GPIO 30-35. `wifi_start.sh` in the image sets the pins,
+takes the chip through reset, loads the driver and starts a DHCP client:
+
+| Piece | What | From |
+| --- | --- | --- |
+| Driver | `devnp-bwfm.so`, interface `bwfm0`: a port of NetBSD's `bwfm(4)` to io-pkt, with its own SDIO host for the controller | this BSP (`src/hardware/devnp/bwfm`), ISC licence |
+| Firmware | `brcmfmac43455-sdio.bin`, `.txt`, `.clm_blob` in `/etc/firmware` | Raspberry Pi's `firmware-nonfree` repository |
+| Network | `/etc/wifi.conf` with the lines `ssid=<name>` and, for WPA2, `psk=<passphrase>` | you |
+
+Neither the firmware nor the network file is in this repository. Put them
+into `images/` before building the image (they are optional there, and
+`.gitignore` keeps them out of a commit):
+
+```
+B=https://raw.githubusercontent.com/RPi-Distro/firmware-nonfree/bookworm/debian/config/brcm80211
+curl -L -o images/brcmfmac43455-sdio.bin      $B/cypress/cyfmac43455-sdio-minimal.bin
+curl -L -o images/brcmfmac43455-sdio.clm_blob $B/cypress/cyfmac43455-sdio.clm_blob
+curl -L -o images/brcmfmac43455-sdio.txt      $B/brcm/brcmfmac43455-sdio.txt
+printf 'ssid=MyNetwork\npsk=my passphrase\n' > images/wifi.conf
+```
+
+**Use the `minimal` firmware build.** The SDP's `wpa_supplicant` has no
+driver for this kind of interface, so the WPA2 handshake is left to the
+chip's firmware, and of Raspberry Pi's two builds only `minimal` contains
+that supplicant (`idsup` in its build name). With the `standard` build the
+board associates but never gets keys, and no data passes. The passphrase is
+stored in clear text in the image.
+
+Without the firmware files `wifi_start.sh` skips Wi-Fi; without
+`/etc/wifi.conf` it loads the driver and joins nothing. By hand:
+
+```
+mount -T io-pkt -o conf=/etc/wifi.conf /lib/dll/devnp-bwfm.so
+ifconfig bwfm0 up
+dhclient -nw bwfm0
+ifconfig bwfm0          # ssid, bssid, channel, "status: active", address
+```
+
+Driver options (`use devnp-bwfm.so`): `conf=file`, `fwdir=dir` (default
+`/etc/firmware`), `verbose[=N]`. Before the driver is loaded the chip has to
+come fresh out of reset (`WL_ON` low, then high), as `wifi_start.sh` does:
+after an aborted SDIO transfer the chip answers every register read with the
+data of the read before. Two test tools are in the image as well:
+`wifi-probe` (reads the chip's ID) and `wifi-fwload -s` (loads the firmware
+and scans, without the network stack).
+
+Status: runs on a real Raspberry Pi 5 (rev 1.0, 8 GB) and in QEMU against an
+emulated chip. On the board: joins a WPA2-PSK network on 5 GHz at boot, gets
+an address by DHCP, ping and TCP in both directions. This is a first
+version:
+
+* the chip is polled every 3 ms instead of using its interrupt, so
+  round-trip times are uneven (8 to 110 ms measured) and throughput has not
+  been measured;
+* some control requests to the firmware get no answer right after the radio
+  is brought up or during a scan; the driver sends them again after 400 ms.
+  The cause is not known;
+* the chip's sleep mode is not used, and the bring-up prints debug lines to
+  `slog2info`;
+* one network, station mode only; WPA2-PSK with CCMP or open. No WPA3, no
+  access point mode, no roaming control;
+* not tried on a D0 stepping board (rev 1.1, 16 GB).
 
 ### Bluetooth
 

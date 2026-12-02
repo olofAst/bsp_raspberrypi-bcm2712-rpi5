@@ -786,8 +786,19 @@ bwfm_sdio_rx_queue(struct bwfm_sdio_softc *sc, struct mbuf *m)
 	if (sc->sc_verbose && m->m_len >= 14) {
 		uint8_t *p = mtod(m, uint8_t *);
 		if (!(p[12] == 0x88 && p[13] == 0x6c) && sc->sc_dbg_rx++ < 8)
+		{
 			printf("%s: rx data %d bytes from %02x:%02x:%02x:%02x:%02x:%02x type %02x%02x\n",
 			    DEVNAME(sc), m->m_len, p[6], p[7], p[8], p[9], p[10], p[11], p[12], p[13]);
+			if (sc->sc_verbose > 1 && m->m_len >= 48)
+				printf("%s:   %02x%02x%02x%02x%02x%02x %02x%02x%02x%02x%02x%02x %02x%02x | "
+				    "%02x%02x %02x%02x %02x%02x %02x%02x %02x %02x %02x%02x "
+				    "%02x%02x%02x%02x %02x%02x%02x%02x | %02x%02x %02x%02x %02x%02x %02x%02x\n",
+				    DEVNAME(sc), p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8], p[9],
+				    p[10], p[11], p[12], p[13], p[14], p[15], p[16], p[17], p[18], p[19],
+				    p[20], p[21], p[22], p[23], p[24], p[25], p[26], p[27], p[28], p[29],
+				    p[30], p[31], p[32], p[33], p[34], p[35], p[36], p[37], p[38], p[39],
+				    p[40], p[41]);
+		}
 	}
 	bwfm_list_put(&sc->sc_rxq_head, &sc->sc_rxq_tail, m);
 }
